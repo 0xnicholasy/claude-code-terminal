@@ -33,6 +33,8 @@ jobs:
       - name: ccgovd
         working-directory: ccgovd
         run: swift build && swift test
+      - name: fleet.sh
+        run: scripts/fleet-selftest.sh
 
   app:
     runs-on: macos-latest
