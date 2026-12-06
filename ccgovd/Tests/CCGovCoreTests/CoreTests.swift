@@ -215,6 +215,28 @@ import CCProtocol
     }
 }
 
+@Suite struct CLITests {
+    @Test func inProcessActionTouchesOnlyItsOwnSession() throws {
+        // Both sessions idle for an hour: a policy cycle would demote and hibernate B too.
+        let time = FakeTime()
+        let old = time.now - 3_600_000
+        let sender = RecordingSender()
+        var cfg = DaemonConfig()
+        cfg.govern = true
+        let entries = [
+            AgentEntry(pid: 500, cwd: "/tmp/ccterm-test/a", kind: .interactive, sessionId: sidA, rawState: "idle"),
+            AgentEntry(pid: 600, cwd: "/tmp/ccterm-test/b", kind: .interactive, sessionId: sidB, rawState: "idle"),
+        ]
+        let daemon = Daemon(config: cfg, store: try SessionStore(path: ":memory:"), runner: FakeRunner(entries: entries),
+                            table: FakeTable([rec(500, 1, "claude"), rec(600, 1, "claude")]), sender: sender, time: time,
+                            transcripts: FakeTranscripts(mtimes: [sidA: old, sidB: old]), log: { _ in })
+        let r = CLI.actInProcess(Request(id: "cli", cmd: .demote, sessionId: sidA), daemon: daemon)
+        #expect(r.ok)
+        #expect(sender.priorities.map(\.pid) == [500])
+        #expect(sender.kills.isEmpty)
+    }
+}
+
 @Suite struct SocketTests {
     func echoServer() throws -> (SocketServer, String) {
         let path = tempSocketPath()
@@ -261,6 +283,33 @@ import CCProtocol
         let reply = SocketClient.rawExchange(path: path, send: big)
         #expect(reply?.contains("\"ok\":false") == true)
         #expect(handled == 0)
+    }
+
+    @Test func subscriberThatStopsReadingCannotBlockSends() throws {
+        let path = tempSocketPath()
+        let subscribed = DispatchSemaphore(value: 0)
+        var handle: ClientHandle?
+        let server = SocketServer(path: path, handler: { req, _ in Response(id: req.id, ok: true) },
+                                  onSubscribed: { handle = $0; subscribed.signal() })
+        try server.start()
+        defer { server.stop(); try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let fd = rawConnect(path)
+        #expect(fd >= 0)
+        defer { close(fd) }
+        let line = Data("{\"id\":\"s\",\"cmd\":\"subscribe\"}\n".utf8)
+        _ = line.withUnsafeBytes { write(fd, $0.baseAddress, line.count) }
+        #expect(subscribed.wait(timeout: .now() + 5) == .success)
+        // The client never reads. 16 MiB cannot fit its buffer, so a send has to time out and report
+        // failure (the daemon then drops the subscriber) instead of blocking the caller.
+        let event = Response(id: "e", ok: true, error: String(repeating: "x", count: 64 * 1024))
+        let done = DispatchSemaphore(value: 0)
+        var refused = false
+        DispatchQueue.global().async {
+            for _ in 0..<256 where !refused { refused = handle?.send(event) == false }
+            done.signal()
+        }
+        #expect(done.wait(timeout: .now() + 10) == .success)
+        #expect(refused)
     }
 
     @Test func overlongPathIsRejected() {

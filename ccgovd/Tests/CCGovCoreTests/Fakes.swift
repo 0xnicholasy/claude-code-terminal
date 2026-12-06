@@ -58,6 +58,23 @@ func target(root: Int32 = 500, cwd: String = "/tmp/ccterm-test/a", pids: [Int32]
                         recordedStartTimes: Dictionary(uniqueKeysWithValues: all.map { ($0, start) }))
 }
 
+/// A bare unix-socket client fd, for tests that need a peer which misbehaves. -1 on failure.
+func rawConnect(_ path: String) -> Int32 {
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else { return -1 }
+    var addr = sockaddr_un()
+    addr.sun_family = sa_family_t(AF_UNIX)
+    let bytes = Array(path.utf8)
+    withUnsafeMutableBytes(of: &addr.sun_path) { dst in
+        for (i, b) in bytes.prefix(dst.count - 1).enumerated() { dst[i] = b }
+    }
+    let rc = withUnsafePointer(to: &addr) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+    }
+    if rc != 0 { close(fd); return -1 }
+    return fd
+}
+
 func tempSocketPath() -> String {
     // sockaddr_un paths are limited to 103 bytes, so avoid the long $TMPDIR.
     "/tmp/ccgov-\(UInt32.random(in: 0..<UInt32.max))/s.sock"
