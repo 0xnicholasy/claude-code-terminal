@@ -239,6 +239,9 @@ import CCProtocol
     @Test func allowlistTakesCommaJoinedPidsAndRefusesFleetRows() throws {
         let ok = try CLI.config(from: CLI.parse(["--allow-pids", "501, 502"]), environment: [:])
         #expect(ok.allowPids == [501, 502])
+        // A dead fleet makes `fleet.sh allow-pids` print nothing: that must allow no pid, not lift the allowlist.
+        let empty = try CLI.config(from: CLI.parse(["--allow-pids", ""]), environment: [:])
+        #expect(empty.allowPids == [])
         // A `scripts/fleet.sh pids` row is not an allowlist; `fleet.sh allow-pids` prints the right form.
         for bad in ["501 \(sidA) /tmp/ccterm-test/fleet-1", "1"] {
             #expect(throws: CLIError.self) { _ = try CLI.config(from: CLI.parse(["--allow-pids", bad]), environment: [:]) }

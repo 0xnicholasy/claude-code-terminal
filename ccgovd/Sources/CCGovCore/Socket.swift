@@ -64,7 +64,7 @@ public final class ClientHandle {
     }
 }
 
-/// Newline-delimited JSON over a unix stream socket (SPEC section 4).
+/// Newline-delimited JSON over a unix stream socket. Message shapes: CCProtocol `Request`, `Response`, `WireLine`.
 public final class SocketServer {
     public typealias Handler = (Request, ClientHandle) -> Response
     public let path: String

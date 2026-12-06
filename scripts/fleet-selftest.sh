@@ -5,7 +5,7 @@
 set -euo pipefail
 FLEET="$(cd "$(dirname "$0")" && pwd)/fleet.sh"
 WORK=$(mktemp -d)
-export TMPDIR="$WORK/" CCTERM_CLAUDE_PATH="$WORK/claude" FLEET_SETTLE_SECONDS=1
+export TMPDIR="$WORK/" CCTERM_CLAUDE_PATH="$WORK/claude" FLEET_SETTLE_SECONDS=3   # time for script(1) and the stub to appear on a loaded runner
 cleanup() { "$FLEET" stop >/dev/null 2>&1 || true; pkill -f "$CCTERM_CLAUDE_PATH" 2>/dev/null || true; rm -r "$WORK"; }
 trap cleanup EXIT
 fail() { echo "FAIL $1"; exit 1; }

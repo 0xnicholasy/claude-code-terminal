@@ -36,8 +36,11 @@ while IFS= read -r f; do APP+=("$f"); done < <(app_sources)
 if [ ${#CODE[@]} -eq 0 ] || [ ${#APP[@]} -eq 0 ]; then echo "lint: no sources under $ROOT" >&2; exit 2; fi
 
 # no-emoji: emoji in code and UI strings. Icons are SF Symbols. Copyright and trademark signs are allowed.
-report no-emoji "no emoji in code; use SF Symbols for icons" \
-  "$(perl -CSD -ne 'print "$ARGV:$.: $_" if /[^\P{Extended_Pictographic}\x{00A9}\x{00AE}\x{2122}]/; close ARGV if eof' "${CODE[@]}")"
+# Flags (regional indicators) and keycaps (U+20E3) are not Extended_Pictographic, so they are listed too.
+# A file perl cannot decode (invalid UTF-8) fails the lint instead of silently ending the scan.
+emoji_hits=$(perl -CSD -ne 'print "$ARGV:$.: $_" if /[^\P{Extended_Pictographic}\x{00A9}\x{00AE}\x{2122}]|\p{Regional_Indicator}|\x{20E3}/; close ARGV if eof' "${CODE[@]}" 2>&1) || {
+  printf 'no-emoji: scan failed (invalid UTF-8?)\n%s\n\n' "$emoji_hits"; status=1; emoji_hits=""; }
+report no-emoji "no emoji in code; use SF Symbols for icons" "$emoji_hits"
 
 # no-force-cast: `as!` and `try!` crash on bad input. Use `as?`, `try?` or do-catch, or justify with lint-allow.
 report no-force-cast "no force cast or force try without a lint-allow justification" \
@@ -46,7 +49,7 @@ report no-force-cast "no force cast or force try without a lint-allow justificat
 # ghostty-theme-colours: libghostty-spm applies the theme after the builder config, so colour keys set with
 # withCustom are silently overwritten. Colours go in the TerminalTheme passed to TerminalController(theme:).
 report ghostty-theme-colours "set colours in Pane.theme (TerminalTheme), not with withCustom" \
-  "$(grep_files 'withCustom\("([a-z-]*colou?r[a-z-]*|background[a-z-]*|foreground[a-z-]*|selection-[a-z-]*|cursor-[a-z-]*|palette)"' "${APP[@]}")"
+  "$(grep_files 'withCustom\("([a-z-]*colou?r[a-z-]*|background|foreground|selection-(fore|back)ground|cursor-text|palette)"' "${APP[@]}")"
 
 # pane-key-path-only: paste(text:) is a bracketed paste, so a prompt answer sent that way lands as pasted
 # text. Text into a pane goes through TerminalViewState.sendKey.
