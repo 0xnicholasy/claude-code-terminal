@@ -210,9 +210,7 @@ public enum CLI {
                 throw CLIError("daemon not reachable at \(cfg.socketPath); pass --govern (plus --allow-pids/--scope-cwd-prefix in test mode) to act in-process")
             }
             let store = try SessionStore(path: cfg.dbPath)
-            let daemon = makeDaemon(cfg, store: store)
-            daemon.indexOnce() // not runCycle(): the policy would act on every other in-scope session too
-            resp = daemon.handle(req, client: nil)
+            resp = actInProcess(req, daemon: makeDaemon(cfg, store: store))
         }
         if !resp.ok {
             FileHandle.standardError.write(Data("ccgovd: \(resp.error ?? "failed")\n".utf8))
@@ -220,6 +218,13 @@ public enum CLI {
         }
         if cmd == .resume, let c = resp.command { print(c.shellLine) } else { print("ok") }
         return 0
+    }
+
+    /// One CLI action against an in-process daemon. Indexes only: `runCycle()` would also run the
+    /// policy, which acts on every other in-scope session.
+    static func actInProcess(_ req: Request, daemon: Daemon) -> Response {
+        daemon.indexOnce()
+        return daemon.handle(req, client: nil)
     }
 
     // MARK: hook
